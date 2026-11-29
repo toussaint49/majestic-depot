@@ -17,11 +17,16 @@ use App\Models\StockLevel;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Services\CashSessionService;
+use App\Services\CatalogueImporter;
+use App\Services\CatalogueImportFailed;
+use App\Services\InventoryService;
+use App\Services\PackagingCapital;
 use App\Services\PurchaseService;
 use App\Services\SaleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * API utilisée par Claude pour enregistrer les factures fournisseurs et les fiches de
@@ -40,7 +45,7 @@ class V1Controller extends Controller
         $this->allow('produits.view');
 
         return response()->json([
-            'depots' => Depot::where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
+            'depots' => Depot::where('is_active', true)->orderBy('id')->get(['id', 'name', 'code', 'unit_value']),
             'products' => Product::with(['units' => fn ($q) => $q->where('is_active', true)->orderBy('factor'), 'units.packagings'])
                 ->where('is_active', true)->orderBy('name')->get()
                 ->map(fn (Product $p) => [
@@ -55,7 +60,7 @@ class V1Controller extends Controller
                         'empties' => $u->packagings->map(fn ($r) => ['packaging_type_id' => $r->packaging_type_id, 'quantity' => $r->quantity]),
                     ]),
                 ]),
-            'packaging_types' => PackagingType::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
+            'packaging_types' => PackagingType::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'unit_value']),
             'payment_accounts' => PaymentAccount::where('is_active', true)->orderBy('id')->get(['id', 'name', 'kind']),
             'suppliers' => Supplier::where('is_active', true)->orderBy('name')->get(['id', 'name', 'phone']),
             'customers' => Customer::where('is_active', true)->orderBy('name')->get(['id', 'name', 'phone']),
@@ -131,14 +136,14 @@ class V1Controller extends Controller
     }
 
     /** Import du catalogue (mêmes lignes que le fichier CSV). Tout ou rien. */
-    public function importCatalogue(Request $request, \App\Services\CatalogueImporter $importer): JsonResponse
+    public function importCatalogue(Request $request, CatalogueImporter $importer): JsonResponse
     {
         $this->allow('produits.create');
         $data = $request->validate(['rows' => ['required', 'array', 'min:1'], 'rows.*' => ['array']]);
 
         try {
             return response()->json($importer->import($data['rows']));
-        } catch (\App\Services\CatalogueImportFailed $e) {
+        } catch (CatalogueImportFailed $e) {
             return response()->json(['error' => 'Import annulé.', 'errors' => $e->report['errors']], 422);
         }
     }
@@ -213,6 +218,97 @@ class V1Controller extends Controller
         $data['notes'] = trim(($data['notes'] ?? '').' [saisi par Claude]');
 
         return response()->json($sales->create($data)->load('lines'), 201);
+    }
+
+    /** Capital : emballages (vides + pleins) × valeur d'un casier, et stock de boissons au coût moyen. */
+    public function capital(Request $request, PackagingCapital $capital): JsonResponse
+    {
+        $this->allow('inventaires.view');
+        $depot = Depot::find($request->integer('depot_id')) ?? Depot::orderBy('id')->firstOrFail();
+        $crates = $capital->crates($depot)->map(fn ($c) => [
+            'packaging_type_id' => $c['type']->id, 'code' => $c['type']->code, 'name' => $c['type']->name,
+            'empty' => $c['empty'], 'full' => $c['full'], 'total' => $c['total'], 'unit_value' => $c['unit_value'], 'value' => $c['value'],
+        ]);
+
+        return response()->json([
+            'depot_id' => $depot->id,
+            'crates' => $crates,
+            'packaging_value' => $crates->sum('value'),
+            'stock_value' => round($capital->stockValue($depot)),
+            'formats' => $capital->formats()->map(fn ($f) => [
+                'crate_type_id' => $f['crate']->id, 'bottle_type_id' => $f['bottle']?->id, 'bottles_per_crate' => $f['per_crate'], 'label' => $f['label'],
+            ]),
+        ]);
+    }
+
+    /**
+     * Inventaire (mensuel ou de départ) depuis la photo d'une fiche d'inventaire.
+     * produits : casiers pleins + bouteilles en plus (+ prix d'achat d'un casier pour un produit sans stock).
+     * vides : casiers vides par format (casier + bouteille). « validate » applique les écarts.
+     */
+    public function storeInventory(Request $request, InventoryService $inventories, PackagingCapital $capital): JsonResponse
+    {
+        $this->allow('inventaires.create');
+        $data = $request->validate([
+            'depot_id' => ['nullable', 'integer'],
+            'counted_at' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string'],
+            'validate' => ['boolean'],
+            'products' => ['nullable', 'array'],
+            'products.*.product_id' => ['required', 'integer'],
+            'products.*.crates' => ['required', 'integer', 'min:0'],
+            'products.*.bottles' => ['nullable', 'integer', 'min:0'],
+            'products.*.crate_cost' => ['nullable', 'integer', 'min:0'],
+            'empties' => ['nullable', 'array'],
+            'empties.*.crate_type_id' => ['required', 'integer'],
+            'empties.*.bottle_type_id' => ['nullable', 'integer'],
+            'empties.*.empty_crates' => ['required', 'integer', 'min:0'],
+            'empties.*.missing_bottles' => ['nullable', 'integer', 'min:0'],
+        ]);
+        if (empty($data['products']) && empty($data['empties'])) {
+            return response()->json(['error' => 'Rien à compter : products ou empties requis.'], 422);
+        }
+        if ($data['validate'] ?? false) {
+            $this->allow('inventaires.validate');
+        }
+
+        $formats = $capital->formats()->keyBy('key');
+        $empties = [];
+        foreach ($data['empties'] ?? [] as $e) {
+            $format = $formats[$e['crate_type_id'].'-'.($e['bottle_type_id'] ?? 0)] ?? null;
+            if (! $format) {
+                return response()->json(['error' => "Format d'emballage inconnu (casier {$e['crate_type_id']}, bouteille ".($e['bottle_type_id'] ?? '—').'). Voir GET /v1/capital › formats.'], 422);
+            }
+            $empties[] = $e + ['bottles_per_crate' => $format['per_crate']];
+        }
+
+        $counts = [];
+        $costs = [];
+        foreach ($data['products'] ?? [] as $p) {
+            $product = Product::with('units')->findOrFail($p['product_id']);
+            $factor = max(1, (int) $product->units->where('is_active', true)->max('factor'));
+            $counts[$product->id] = $p['crates'] * $factor + (int) ($p['bottles'] ?? 0);
+            $costs[$product->id] = isset($p['crate_cost']) ? $p['crate_cost'] / $factor : null;
+        }
+
+        try {
+            $inventory = DB::transaction(function () use ($data, $inventories, $counts, $costs, $empties) {
+                $depot = Depot::findOrFail($data['depot_id'] ?? Depot::orderBy('id')->value('id'));
+                $inventory = $inventories->start($depot, isset($data['counted_at']) ? Carbon::parse($data['counted_at']) : null, trim(($data['notes'] ?? '').' [saisi par Claude]'));
+                $inventories->setCounts($inventory, $counts, $costs);
+                $inventories->setPackagingCounts($inventory, $empties);
+
+                return ($data['validate'] ?? false) ? $inventories->validate($inventory) : $inventory;
+            });
+        } catch (\LogicException $e) {
+            if (get_class($e) !== \LogicException::class) {
+                throw $e; // InvalidArgumentException : rendue en 422 par bootstrap/app.php ; le reste est un bug
+            }
+
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return response()->json($inventory->fresh()->load('lines', 'packagingLines'), 201);
     }
 
     public function cash(Request $request, CashSessionService $cash): JsonResponse

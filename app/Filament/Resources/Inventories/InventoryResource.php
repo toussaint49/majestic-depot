@@ -9,7 +9,6 @@ use App\Filament\Resources\Inventories\Pages\ViewInventory;
 use App\Filament\Support\QuantityFields;
 use App\Models\Inventory;
 use App\Models\InventoryLine;
-use App\Models\Product;
 use App\Services\InventoryService;
 use App\Support\Quantity;
 use BackedEnum;
@@ -17,8 +16,9 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -58,18 +58,45 @@ class InventoryResource extends Resource
                 DateTimePicker::make('counted_at')->label('Date du comptage')->default(now())->required(),
                 Textarea::make('notes')->label('Notes')->columnSpanFull(),
             ]),
-            Section::make('Quantités comptées')
-                ->description('Saisissez ce qui est physiquement présent. Le stock théorique et les écarts sont calculés à la validation.')
+            Section::make('1. Casiers vides (emballages)')
+                ->description('Comptez les casiers vides par format. Les casiers pleins sont comptés avec les boissons, plus bas. Notez les bouteilles manquantes ou cassées dans les casiers vides.')
                 ->visibleOn('edit')
                 ->schema([
-                    Repeater::make('lines')->hiddenLabel()->relationship()->columns(3)
-                        ->addActionLabel('Ajouter un produit')
+                    Repeater::make('empties')->hiddenLabel()
+                        ->addable(false)->deletable(false)->reorderable(false)
+                        ->table([
+                            TableColumn::make('Format')->width('50%'),
+                            TableColumn::make('Casiers vides'),
+                            TableColumn::make('Bouteilles manquantes / cassées'),
+                        ])
                         ->schema([
-                            Select::make('product_id')->label('Produit')->required()->searchable()
-                                ->options(fn () => Product::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                                ->disableOptionsWhenSelectedInSiblingRepeaterItems()
-                                ->columnSpan(1),
-                            TextInput::make('counted_quantity')->label('Quantité comptée (unité de base)')->required()->integer()->minValue(0)->columnSpan(1),
+                            TextInput::make('label')->hiddenLabel()->disabled(),
+                            TextInput::make('empty_crates')->hiddenLabel()->integer()->minValue(0),
+                            TextInput::make('missing_bottles')->hiddenLabel()->integer()->minValue(0),
+                            Hidden::make('crate_type_id'),
+                            Hidden::make('bottle_type_id'),
+                            Hidden::make('bottles_per_crate'),
+                        ]),
+                ]),
+            Section::make('2. Boissons (casiers et packs pleins)')
+                ->description('Laissez vide un produit non compté. Mettez 0 pour un produit absent. Le prix d\'achat d\'un casier n\'est utile que pour un produit encore sans stock (inventaire de départ) : il sert à calculer les bénéfices.')
+                ->visibleOn('edit')
+                ->schema([
+                    Repeater::make('counts')->hiddenLabel()
+                        ->addable(false)->deletable(false)->reorderable(false)
+                        ->table([
+                            TableColumn::make('Produit')->width('40%'),
+                            TableColumn::make('Casiers / packs pleins'),
+                            TableColumn::make('Bouteilles en plus'),
+                            TableColumn::make('Prix d\'achat d\'un casier (F)'),
+                        ])
+                        ->schema([
+                            TextInput::make('label')->hiddenLabel()->disabled(),
+                            TextInput::make('crates')->hiddenLabel()->integer()->minValue(0),
+                            TextInput::make('bottles')->hiddenLabel()->integer()->minValue(0),
+                            TextInput::make('crate_cost')->hiddenLabel()->integer()->minValue(0),
+                            Hidden::make('product_id'),
+                            Hidden::make('factor'),
                         ]),
                 ]),
         ]);
@@ -87,7 +114,19 @@ class InventoryResource extends Resource
                 TextEntry::make('validated_at')->label('Validé le')->dateTime('d/m/Y H:i')->placeholder('—'),
                 TextEntry::make('notes')->label('Notes')->placeholder('—')->columnSpanFull(),
             ]),
-            RepeatableEntry::make('lines')->label('Lignes')->columns(5)->schema([
+            Section::make('Emballages vides')->visible(fn (Inventory $record) => ! empty($record->packaging_summary))->schema([
+                RepeatableEntry::make('packaging_summary')->hiddenLabel()->columns(5)->schema([
+                    TextEntry::make('name')->label('Emballage'),
+                    TextEntry::make('expected')->label('Théorique'),
+                    TextEntry::make('counted')->label('Compté'),
+                    TextEntry::make('difference')->label('Écart')
+                        ->formatStateUsing(fn ($state) => ($state > 0 ? '+' : '').$state)
+                        ->color(fn ($state) => $state < 0 ? 'danger' : ($state > 0 ? 'success' : null)),
+                    TextEntry::make('value')->label('Valeur de l\'écart')
+                        ->formatStateUsing(fn ($state) => $state === null ? null : Quantity::money($state))->placeholder('—'),
+                ]),
+            ]),
+            RepeatableEntry::make('lines')->label('Boissons')->columns(5)->schema([
                 TextEntry::make('product.name')->label('Produit'),
                 TextEntry::make('expected_quantity')->label('Théorique')->placeholder('—')
                     ->formatStateUsing(fn ($state, InventoryLine $r) => Quantity::format($r->product, (int) $state)),
@@ -113,7 +152,9 @@ class InventoryResource extends Resource
                 TextColumn::make('lines_count')->label('Produits')->counts('lines'),
                 TextColumn::make('status')->label('Statut')->badge()
                     ->formatStateUsing(fn ($state) => Inventory::STATUSES[$state] ?? $state)
-                    ->color(fn ($state) => match ($state) { Inventory::VALIDATED => 'success', Inventory::CANCELLED => 'gray', default => 'warning' }),
+                    ->color(fn ($state) => match ($state) {
+                        Inventory::VALIDATED => 'success', Inventory::CANCELLED => 'gray', default => 'warning'
+                    }),
             ])
             ->recordActions([ViewAction::make(), EditAction::make()]);
     }
@@ -125,7 +166,7 @@ class InventoryResource extends Resource
             ->requiresConfirmation()
             ->modalDescription('Les écarts seront passés en ajustement de stock. Un inventaire validé ne peut plus être modifié.')
             ->action(function (Inventory $record) {
-                if ($record->lines()->doesntExist()) {
+                if ($record->lines()->doesntExist() && $record->packagingLines()->doesntExist()) {
                     Notification::make()->warning()->title('Aucune ligne à valider')->send();
 
                     return;

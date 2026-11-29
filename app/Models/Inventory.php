@@ -13,7 +13,9 @@ class Inventory extends Model
     use Auditable, BelongsToTenant;
 
     public const DRAFT = 'draft';
+
     public const VALIDATED = 'validated';
+
     public const CANCELLED = 'cancelled';
 
     public const STATUSES = [
@@ -28,7 +30,7 @@ class Inventory extends Model
 
     protected function casts(): array
     {
-        return ['counted_at' => 'datetime', 'validated_at' => 'datetime'];
+        return ['counted_at' => 'datetime', 'validated_at' => 'datetime', 'packaging_summary' => 'array'];
     }
 
     public function depot(): BelongsTo
@@ -39,6 +41,11 @@ class Inventory extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(InventoryLine::class);
+    }
+
+    public function packagingLines(): HasMany
+    {
+        return $this->hasMany(InventoryPackagingLine::class);
     }
 
     public function creator(): BelongsTo

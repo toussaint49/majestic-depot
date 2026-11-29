@@ -150,7 +150,7 @@ class StockPanelTest extends TestCase
 
         $this->enter($storekeeper);
         Livewire::test(EditInventory::class, ['record' => $inventory->getRouteKey()])
-            ->fillForm(['lines' => [['product_id' => $beer->id, 'counted_quantity' => 22]]])
+            ->fillForm(['counts' => [['label' => $beer->name, 'product_id' => $beer->id, 'factor' => 12, 'crates' => 1, 'bottles' => 10]]])
             ->call('save')
             ->assertHasNoFormErrors()
             ->assertActionHidden('validate');

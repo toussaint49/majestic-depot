@@ -13,11 +13,11 @@ class PackagingType extends Model
 
     protected $attributes = ['is_active' => true];
 
-    protected $fillable = ['name', 'code', 'is_active'];
+    protected $fillable = ['name', 'code', 'unit_value', 'is_active'];
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'unit_value' => 'integer'];
     }
 
     public function levels(): HasMany
