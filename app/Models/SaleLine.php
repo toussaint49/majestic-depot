@@ -17,6 +17,7 @@ class SaleLine extends Model
         return [
             'factor' => 'integer',
             'unit_price' => 'integer',
+            'surcharge' => 'integer',
             'quantity' => 'integer',
             'base_quantity' => 'integer',
             'line_total' => 'integer',
