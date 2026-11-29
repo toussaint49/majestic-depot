@@ -51,7 +51,7 @@ class ProductResource extends Resource
         $tenantUnique = fn (Unique $rule) => $rule->where('tenant_id', filament()->getTenant()?->getKey());
 
         return $schema->components([
-            Section::make('Produit')->columns(2)->schema([
+            Section::make('Produit')->columns(4)->schema([
                 TextInput::make('name')->label('Nom')->required()->maxLength(255),
                 TextInput::make('reference')->label('Référence')->required()->maxLength(50)
                     ->unique(ignoreRecord: true, modifyRuleUsing: $tenantUnique),

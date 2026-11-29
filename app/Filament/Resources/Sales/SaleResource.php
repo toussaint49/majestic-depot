@@ -21,6 +21,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -88,7 +89,7 @@ class SaleResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Vente')->columns(3)->schema([
+            Section::make('Vente')->columns(3)->columnSpanFull()->schema([
                 QuantityFields::depot(),
                 Select::make('customer_id')->label('Client')->searchable()->preload()
                     ->options(fn () => Customer::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
@@ -103,31 +104,35 @@ class SaleResource extends Resource
                     ->helperText('Modifiable pour saisir une fiche papier.'),
             ]),
 
-            Section::make('Produits')->schema([
-                Repeater::make('lines')->hiddenLabel()->columns(6)->minItems(1)->defaultItems(1)->live()
+            Section::make('Produits')->columnSpanFull()->schema([
+                Repeater::make('lines')->hiddenLabel()->minItems(1)->defaultItems(1)->live()->reorderable(false)
                     ->addActionLabel('Ajouter un produit')
+                    ->table([
+                        TableColumn::make('Produit')->markAsRequired()->width('40%'),
+                        TableColumn::make('Quantité')->markAsRequired()->width('10%'),
+                        TableColumn::make('Majoration / unité (F)')->width('14%'),
+                        TableColumn::make('Motif de la majoration')->width('20%'),
+                        TableColumn::make('Montant')->width('16%')->alignment('end'),
+                    ])
                     ->schema([
                         Select::make('product_unit_id')->label('Produit')->required()->searchable()
-                            ->options(fn () => self::unitOptions())->live()->columnSpan(3),
-                        TextInput::make('quantity')->label('Quantité')->required()->integer()->minValue(1)->default(1)->live(debounce: 400)->columnSpan(1),
-                        TextInput::make('surcharge')->label('Majoration / unité')->integer()->minValue(0)->default(0)->suffix('F')
-                            ->live(debounce: 400)->columnSpan(1)
-                            ->helperText('Ex. 500 si stock acheté hors fournisseur habituel.'),
-                        TextEntry::make('line_total')->label('Montant')->columnSpan(1)
+                            ->options(fn () => self::unitOptions())->live(),
+                        TextInput::make('quantity')->label('Quantité')->required()->integer()->minValue(1)->default(1)->live(debounce: 400),
+                        TextInput::make('surcharge')->label('Majoration')->integer()->minValue(0)->placeholder('0')->live(debounce: 400),
+                        TextInput::make('surcharge_reason')->label('Motif')->maxLength(255)->placeholder('Si majoration')
+                            ->required(fn (Get $get) => (int) $get('surcharge') > 0),
+                        TextEntry::make('line_total')->label('Montant')->weight('bold')->alignEnd()
                             ->state(function (Get $get) {
                                 $price = (int) ProductUnit::whereKey($get('product_unit_id'))->value('price') + max(0, (int) $get('surcharge'));
 
                                 return Quantity::money($price * (int) $get('quantity'));
                             }),
-                        TextInput::make('surcharge_reason')->label('Motif de la majoration')->maxLength(255)->columnSpanFull()
-                            ->visible(fn (Get $get) => (int) $get('surcharge') > 0)
-                            ->required(fn (Get $get) => (int) $get('surcharge') > 0),
                     ]),
                 TextEntry::make('total')->label('Total à payer')->size('lg')->weight('bold')
                     ->state(fn (Get $get) => Quantity::money(self::preview($get)['total'])),
             ]),
 
-            Section::make('Emballages vides')
+            Section::make('Emballages vides')->columnSpanFull()
                 ->visible(fn (Get $get) => self::preview($get)['empties'] !== [])
                 ->schema([
                     TextEntry::make('empties')->label('Vides que le client doit rendre')
@@ -136,8 +141,13 @@ class SaleResource extends Resource
                         ->validationMessages(['accepted' => 'Sans les vides, la vente est refusée.']),
                 ]),
 
-            Section::make('Encaissement')->schema([
-                Repeater::make('payments')->hiddenLabel()->columns(3)->live()->defaultItems(1)
+            Section::make('Encaissement')->columnSpanFull()->schema([
+                Repeater::make('payments')->hiddenLabel()->live()->defaultItems(1)->reorderable(false)
+                    ->table([
+                        TableColumn::make('Compte')->markAsRequired(),
+                        TableColumn::make('Montant gardé (FCFA)'),
+                        TableColumn::make('Référence (MoMo / OM)'),
+                    ])
                     ->default(fn () => [['payment_account_id' => PaymentAccount::where('kind', 'cash')->where('is_active', true)->value('id'), 'amount' => null]])
                     ->addActionLabel('Ajouter un moyen de paiement')
                     ->schema([
