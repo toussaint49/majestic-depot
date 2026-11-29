@@ -16,5 +16,6 @@ Route::redirect('/login', '/app/login')->name('login');
 
 Route::middleware(['auth', SetTenantFromRoute::class])->prefix('t/{tenant}')->group(function () {
     Route::get('ventes/{sale}/ticket', [SaleDocumentController::class, 'ticket'])->whereNumber('sale')->name('sales.ticket');
+    Route::get('fiche-ventes', \App\Http\Controllers\DailySheetController::class)->name('sales.daily-sheet');
     Route::get('clients/{customer}/releve', [SaleDocumentController::class, 'statement'])->whereNumber('customer')->name('customers.statement');
 });
