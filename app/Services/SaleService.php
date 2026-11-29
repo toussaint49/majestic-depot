@@ -62,6 +62,9 @@ class SaleService
                 if (! $unit->is_active || ! $unit->product->is_active) {
                     throw new SaleException("« {$unit->product->name} ({$unit->name}) » n'est plus en vente.");
                 }
+                if ($unit->price <= 0) {
+                    throw new SaleException("« {$unit->product->name} ({$unit->name}) » n'a pas de prix de vente. Renseignez-le dans le catalogue.");
+                }
                 $qty = (int) $l['quantity'];
 
                 return [

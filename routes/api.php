@@ -17,6 +17,7 @@ Route::prefix('v1')->middleware([AuthenticateApiToken::class, 'throttle:120,1'])
     Route::get('caisse', [V1Controller::class, 'cash'])->name('cash');
 
     Route::middleware(IdempotentRequest::class)->group(function () {
+        Route::post('catalogue/import', [V1Controller::class, 'importCatalogue'])->name('catalogue.import');
         Route::post('fournisseurs', [V1Controller::class, 'storeSupplier'])->name('suppliers.store');
         Route::post('clients', [V1Controller::class, 'storeCustomer'])->name('customers.store');
         Route::post('achats', [V1Controller::class, 'storePurchase'])->name('purchases.store');

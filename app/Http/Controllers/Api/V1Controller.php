@@ -130,6 +130,19 @@ class V1Controller extends Controller
         ]);
     }
 
+    /** Import du catalogue (mêmes lignes que le fichier CSV). Tout ou rien. */
+    public function importCatalogue(Request $request, \App\Services\CatalogueImporter $importer): JsonResponse
+    {
+        $this->allow('produits.create');
+        $data = $request->validate(['rows' => ['required', 'array', 'min:1'], 'rows.*' => ['array']]);
+
+        try {
+            return response()->json($importer->import($data['rows']));
+        } catch (\App\Services\CatalogueImportFailed $e) {
+            return response()->json(['error' => 'Import annulé.', 'errors' => $e->report['errors']], 422);
+        }
+    }
+
     public function storeSupplier(Request $request): JsonResponse
     {
         $this->allow('fournisseurs.create');
