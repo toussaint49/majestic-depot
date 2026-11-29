@@ -10,7 +10,7 @@ class InventoryLine extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['product_id', 'counted_quantity'];
+    protected $fillable = ['product_id', 'counted_quantity', 'purchase_cost'];
 
     protected function casts(): array
     {
@@ -19,6 +19,7 @@ class InventoryLine extends Model
             'expected_quantity' => 'integer',
             'difference' => 'integer',
             'unit_cost' => 'decimal:4',
+            'purchase_cost' => 'decimal:4',
         ];
     }
 
