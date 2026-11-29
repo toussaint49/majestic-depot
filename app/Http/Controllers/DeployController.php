@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Tenant;
 use App\Models\User;
+use App\Services\TenantProvisioner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +42,12 @@ class DeployController extends Controller
             } else {
                 $output[] = 'Données de départ déjà présentes : rien à créer.';
             }
+
+            // Les droits de chaque rôle suivent le code (ex. Gérant limité à la saisie).
+            foreach (Tenant::all() as $tenant) {
+                app(TenantProvisioner::class)->syncRoles($tenant);
+            }
+            $output[] = 'Rôles et permissions mis à jour.';
 
             Artisan::call('optimize:clear');
             $output[] = 'Caches vidés.';
