@@ -202,6 +202,8 @@ class V1Controller extends Controller
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.product_unit_id' => ['required', 'integer'],
             'lines.*.quantity' => ['required', 'integer', 'min:1'],
+            'lines.*.surcharge' => ['nullable', 'integer', 'min:0'],
+            'lines.*.surcharge_reason' => ['nullable', 'string', 'max:255'],
             'payments' => ['nullable', 'array'],
             'payments.*.payment_account_id' => ['required', 'integer'],
             'payments.*.amount' => ['required', 'integer', 'min:1'],

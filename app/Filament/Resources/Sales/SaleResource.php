@@ -75,7 +75,7 @@ class SaleResource extends Resource
     {
         $lines = collect($get('lines') ?? [])->filter(fn ($l) => ! empty($l['product_unit_id']) && (int) ($l['quantity'] ?? 0) > 0);
         $prices = ProductUnit::whereIn('id', $lines->pluck('product_unit_id'))->pluck('price', 'id');
-        $total = (int) $lines->sum(fn ($l) => (int) $l['quantity'] * (int) ($prices[$l['product_unit_id']] ?? 0));
+        $total = (int) $lines->sum(fn ($l) => (int) $l['quantity'] * ((int) ($prices[$l['product_unit_id']] ?? 0) + max(0, (int) ($l['surcharge'] ?? 0))));
         $paid = (int) collect($get('payments') ?? [])->sum(fn ($p) => (int) ($p['amount'] ?? 0));
 
         $required = app(PackagingService::class)->required($lines->map(fn ($l) => [(int) $l['product_unit_id'], (int) $l['quantity']])->all());
@@ -110,12 +110,18 @@ class SaleResource extends Resource
                         Select::make('product_unit_id')->label('Produit')->required()->searchable()
                             ->options(fn () => self::unitOptions())->live()->columnSpan(3),
                         TextInput::make('quantity')->label('Quantité')->required()->integer()->minValue(1)->default(1)->live(debounce: 400)->columnSpan(1),
-                        TextEntry::make('line_total')->label('Montant')->columnSpan(2)
+                        TextInput::make('surcharge')->label('Majoration / unité')->integer()->minValue(0)->default(0)->suffix('F')
+                            ->live(debounce: 400)->columnSpan(1)
+                            ->helperText('Ex. 500 si stock acheté hors fournisseur habituel.'),
+                        TextEntry::make('line_total')->label('Montant')->columnSpan(1)
                             ->state(function (Get $get) {
-                                $price = (int) ProductUnit::whereKey($get('product_unit_id'))->value('price');
+                                $price = (int) ProductUnit::whereKey($get('product_unit_id'))->value('price') + max(0, (int) $get('surcharge'));
 
                                 return Quantity::money($price * (int) $get('quantity'));
                             }),
+                        TextInput::make('surcharge_reason')->label('Motif de la majoration')->maxLength(255)->columnSpanFull()
+                            ->visible(fn (Get $get) => (int) $get('surcharge') > 0)
+                            ->required(fn (Get $get) => (int) $get('surcharge') > 0),
                     ]),
                 TextEntry::make('total')->label('Total à payer')->size('lg')->weight('bold')
                     ->state(fn (Get $get) => Quantity::money(self::preview($get)['total'])),
@@ -179,7 +185,8 @@ class SaleResource extends Resource
             RepeatableEntry::make('lines')->label('Produits')->columns(4)->schema([
                 TextEntry::make('product_name')->label('Produit'),
                 TextEntry::make('quantity')->label('Quantité')->formatStateUsing(fn ($state, SaleLine $r) => "$state × {$r->unit_name}"),
-                TextEntry::make('unit_price')->label('Prix unitaire')->formatStateUsing(fn ($state) => Quantity::money($state)),
+                TextEntry::make('unit_price')->label('Prix unitaire')->formatStateUsing(fn ($state) => Quantity::money($state))
+                    ->belowContent(fn (SaleLine $r) => $r->surcharge > 0 ? "dont majoration {$r->surcharge} F : {$r->surcharge_reason}" : null),
                 TextEntry::make('line_total')->label('Montant')->formatStateUsing(fn ($state) => Quantity::money($state)),
             ]),
             RepeatableEntry::make('allocations')->label('Paiements reçus')->columns(5)
@@ -217,6 +224,8 @@ class SaleResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->label('Statut')->options(Sale::STATUSES),
+                Filter::make('surcharged')->label('Avec majoration')
+                    ->query(fn (Builder $query) => $query->whereHas('lines', fn ($q) => $q->where('surcharge', '>', 0))),
                 Filter::make('credit')->label('Avec reste dû')
                     ->query(fn (Builder $query) => $query->where('status', Sale::VALIDATED)->having('paid_total', '<', \DB::raw('sales.total'))),
                 Filter::make('overdue')->label('Crédits en retard')

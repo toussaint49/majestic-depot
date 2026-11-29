@@ -35,7 +35,7 @@ class SaleService
      *   occurred_at?: string|\DateTimeInterface|null,
      *   notes?: string|null,
      *   empties_returned?: bool,
-     *   lines: list<array{product_unit_id: int, quantity: int}>,
+     *   lines: list<array{product_unit_id: int, quantity: int, surcharge?: int, surcharge_reason?: string|null}>,
      *   payments?: list<array{payment_account_id: int, amount: int, reference?: string|null}>,
      * } $data
      */
@@ -66,6 +66,18 @@ class SaleService
                     throw new SaleException("« {$unit->product->name} ({$unit->name}) » n'a pas de prix de vente. Renseignez-le dans le catalogue.");
                 }
                 $qty = (int) $l['quantity'];
+                $surcharge = (int) ($l['surcharge'] ?? 0);
+                $reason = trim((string) ($l['surcharge_reason'] ?? '')) ?: null;
+                if ($surcharge < 0) {
+                    throw new SaleException('La majoration ne peut pas être négative (pas de remise).');
+                }
+                if ($surcharge > $unit->price) {
+                    throw new SaleException("La majoration de « {$unit->product->name} » dépasse son prix normal : vérifiez le montant.");
+                }
+                if ($surcharge > 0 && $reason === null) {
+                    throw new SaleException("Indiquez le motif de la majoration de « {$unit->product->name} ».");
+                }
+                $price = $unit->price + $surcharge;
 
                 return [
                     'unit' => $unit,
@@ -74,10 +86,12 @@ class SaleService
                     'product_name' => $unit->product->name,
                     'unit_name' => $unit->name,
                     'factor' => $unit->factor,
-                    'unit_price' => $unit->price,
+                    'unit_price' => $price,
+                    'surcharge' => $surcharge,
+                    'surcharge_reason' => $surcharge > 0 ? $reason : null,
                     'quantity' => $qty,
                     'base_quantity' => $qty * $unit->factor,
-                    'line_total' => $qty * $unit->price,
+                    'line_total' => $qty * $price,
                 ];
             });
 
