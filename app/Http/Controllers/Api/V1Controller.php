@@ -22,6 +22,7 @@ use App\Services\CatalogueImporter;
 use App\Services\CatalogueImportFailed;
 use App\Services\ExpenseService;
 use App\Services\InventoryService;
+use App\Services\MonthlyReport;
 use App\Services\PackagingCapital;
 use App\Services\PurchaseService;
 use App\Services\SaleService;
@@ -222,6 +223,16 @@ class V1Controller extends Controller
         $data['notes'] = trim(($data['notes'] ?? '').' [saisi par Claude]');
 
         return response()->json($sales->create($data)->load('lines'), 201);
+    }
+
+    /** Bilan d'un mois : ventes, marge, dépenses, casse, bénéfice net, meilleurs produits et clients. */
+    public function report(Request $request, MonthlyReport $report): JsonResponse
+    {
+        $this->allow('rapports.view');
+        $request->validate(['mois' => ['nullable', 'date_format:Y-m'], 'depot_id' => ['nullable', 'integer']]);
+        $from = Carbon::parse(($request->input('mois') ?: now()->format('Y-m')).'-01')->startOfMonth();
+
+        return response()->json($report->compute($from, $from->copy()->endOfMonth(), Depot::find($request->integer('depot_id'))));
     }
 
     /** Capital : emballages (vides + pleins) × valeur d'un casier, et stock de boissons au coût moyen. */

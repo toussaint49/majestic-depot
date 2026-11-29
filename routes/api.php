@@ -15,6 +15,7 @@ Route::prefix('v1')->middleware([AuthenticateApiToken::class, 'throttle:120,1'])
     Route::get('stock', [V1Controller::class, 'stock'])->name('stock');
     Route::get('journee', [V1Controller::class, 'day'])->name('day');
     Route::get('caisse', [V1Controller::class, 'cash'])->name('cash');
+    Route::get('bilan', [V1Controller::class, 'report'])->name('report');
     Route::get('capital', [V1Controller::class, 'capital'])->name('capital');
 
     Route::middleware(IdempotentRequest::class)->group(function () {
