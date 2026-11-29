@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\Depot;
+use App\Models\Expense;
 use App\Models\PackagingLevel;
 use App\Models\PackagingType;
 use App\Models\Payment;
@@ -19,6 +20,7 @@ use App\Models\Supplier;
 use App\Services\CashSessionService;
 use App\Services\CatalogueImporter;
 use App\Services\CatalogueImportFailed;
+use App\Services\ExpenseService;
 use App\Services\InventoryService;
 use App\Services\PackagingCapital;
 use App\Services\PurchaseService;
@@ -132,6 +134,8 @@ class V1Controller extends Controller
             'payments_by_account' => $payments->map(fn ($v) => (int) $v),
             'purchases' => Purchase::where('depot_id', $depotId)->where('status', Purchase::VALIDATED)->whereBetween('occurred_at', [$from, $to])
                 ->get(['number', 'invoice_number', 'total']),
+            'expenses' => Expense::where('depot_id', $depotId)->where('status', Expense::VALID)->whereBetween('occurred_at', [$from, $to])
+                ->get(['number', 'category', 'amount', 'payment_account_id', 'description']),
         ]);
     }
 
@@ -309,6 +313,26 @@ class V1Controller extends Controller
         }
 
         return response()->json($inventory->fresh()->load('lines', 'packagingLines'), 201);
+    }
+
+    /** Dépense (communication, carburant, salaires, pannes, internet, loyer, imprévus, autre). */
+    public function storeExpense(Request $request, ExpenseService $expenses): JsonResponse
+    {
+        $this->allow('depenses.create');
+        $data = $request->validate([
+            'depot_id' => ['nullable', 'integer'],
+            'category' => ['required', 'string', 'in:'.implode(',', array_keys(Expense::CATEGORIES))],
+            'amount' => ['required', 'integer', 'min:1'],
+            'payment_account_id' => ['nullable', 'integer'],
+            'beneficiary' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'occurred_at' => ['nullable', 'date'],
+        ]);
+        $data['depot_id'] ??= Depot::orderBy('id')->value('id');
+        $data['payment_account_id'] ??= PaymentAccount::where('kind', 'cash')->where('is_active', true)->orderBy('id')->value('id');
+        $data['description'] = trim(($data['description'] ?? '').' [saisi par Claude]');
+
+        return response()->json($expenses->create($data), 201);
     }
 
     public function cash(Request $request, CashSessionService $cash): JsonResponse
