@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Support\Roles;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasTenants;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser, HasTenants
@@ -62,7 +64,27 @@ class User extends Authenticatable implements FilamentUser, HasTenants
 
     public function canAccessPanel(Panel $panel): bool
     {
+        // Un gérant peut se connecter depuis /app/login : RedirectFieldUsers l'envoie ensuite
+        // vers /gerant sans jamais lui ouvrir l'administration.
         return $this->is_active;
+    }
+
+    /**
+     * Vrai si l'utilisateur n'a que le rôle Gérant (dans toutes ses entreprises) : il travaille
+     * dans l'espace /gerant et n'a pas accès à l'administration.
+     */
+    public function isFieldOnly(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return false;
+        }
+
+        $roles = DB::table(config('permission.table_names.model_has_roles'))
+            ->join(config('permission.table_names.roles'), 'roles.id', '=', 'role_id')
+            ->where('model_type', $this->getMorphClass())->where('model_id', $this->id)
+            ->distinct()->pluck('roles.name');
+
+        return $roles->isNotEmpty() && $roles->every(fn ($r) => $r === Roles::GERANT);
     }
 
     public function getTenants(Panel $panel): Collection

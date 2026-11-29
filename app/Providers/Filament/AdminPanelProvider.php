@@ -3,8 +3,8 @@
 namespace App\Providers\Filament;
 
 use App\Http\Middleware\ApplyTenantContext;
+use App\Http\Middleware\RedirectFieldUsers;
 use App\Models\Tenant;
-use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -59,7 +59,7 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
-                Authenticate::class,
+                RedirectFieldUsers::class, // = Authenticate, et renvoie le gérant vers /gerant
             ]);
     }
 }

@@ -12,10 +12,15 @@ namespace App\Support;
 final class Roles
 {
     public const PROPRIETAIRE = 'proprietaire';
+
     public const ADMINISTRATEUR = 'administrateur';
+
     public const GERANT = 'gerant';
+
     public const CAISSIER = 'caissier';
+
     public const MAGASINIER = 'magasinier';
+
     public const COMPTABLE = 'comptable';
 
     /** Libellés affichés. */
@@ -79,7 +84,12 @@ final class Roles
         return [
             self::PROPRIETAIRE => $all,
             self::ADMINISTRATEUR => $only(['parametres.*', 'utilisateurs.*', 'depots.*', 'audit.*', 'produits.*', '*.view']),
-            self::GERANT => array_values(array_diff($all, ['parametres.update', 'utilisateurs.create', 'utilisateurs.update'])),
+            // Gérant de dépôt : saisie sur smartphone (espace /gerant), sans prix d'achat ni bénéfices.
+            self::GERANT => $only([
+                'produits.view', 'clients.view', 'clients.create',
+                'ventes.view', 'ventes.create', 'paiements.view', 'paiements.create',
+                'depenses.view', 'depenses.create', 'caisses.view', 'caisses.open', 'caisses.close',
+            ]),
             self::CAISSIER => $only([
                 'produits.view', 'stocks.view', 'clients.view', 'clients.create',
                 'ventes.view', 'ventes.create', 'paiements.view', 'paiements.create',

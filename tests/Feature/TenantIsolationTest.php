@@ -137,10 +137,13 @@ class TenantIsolationTest extends TestCase
     {
         $a = $this->makeTenant('Dépôt A');
         $user = User::factory()->create();
-        app(TenantProvisioner::class)->addMember($a, $user, Roles::GERANT);
-        $a->users()->updateExistingPivot($user->id, ['is_active' => false]);
+        app(TenantProvisioner::class)->addMember($a, $user, Roles::CAISSIER);
+        $gerant = User::factory()->create();
+        app(TenantProvisioner::class)->addMember($a, $gerant, Roles::GERANT);
+        $a->users()->updateExistingPivot([$user->id, $gerant->id], ['is_active' => false]);
 
         $this->actingAs($user)->get("/app/{$a->slug}")->assertNotFound();
+        $this->actingAs($gerant)->get("/gerant/{$a->slug}/journee")->assertNotFound();
     }
 
     public function test_changes_are_audited_per_tenant_and_audit_is_immutable(): void
