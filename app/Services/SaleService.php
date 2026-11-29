@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\PaymentAccount;
 use App\Models\ProductUnit;
 use App\Models\Sale;
+use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -32,7 +33,7 @@ class SaleService
      * @param array{
      *   depot_id: int,
      *   customer_id?: int|null,
-     *   occurred_at?: string|\DateTimeInterface|null,
+     *   occurred_at?: string|DateTimeInterface|null,
      *   notes?: string|null,
      *   empties_returned?: bool,
      *   lines: list<array{product_unit_id: int, quantity: int, surcharge?: int, surcharge_reason?: string|null}>,
@@ -150,6 +151,35 @@ class SaleService
      * Annulation complète par contrepassation : stock et vides réintégrés, encaissements
      * de la vente annulés (remboursés). La vente reste visible avec le statut « Annulée ».
      */
+    /**
+     * Crédit de départ : dette d'un client antérieure à l'application. Aucune sortie de stock,
+     * aucune caisse ; exclu du chiffre d'affaires. Se règle comme une vente à crédit.
+     */
+    public function recordOpeningDebt(Customer $customer, int $amount, Depot $depot, DateTimeInterface|string|null $date = null, ?string $notes = null): Sale
+    {
+        if ($amount <= 0) {
+            throw new SaleException('Le montant du crédit de départ doit être positif.');
+        }
+        $occurredAt = $date ? Carbon::parse($date) : now();
+        if ($occurredAt->gt(now()->addMinutes(5))) {
+            throw new SaleException('La date du crédit ne peut pas être dans le futur.');
+        }
+
+        return Sale::create([
+            'depot_id' => $depot->id,
+            'customer_id' => $customer->id,
+            'number' => $this->sequences->next('opening_debt'),
+            'is_opening' => true,
+            'total' => $amount,
+            'paid_at_sale' => 0,
+            'credit_amount' => $amount,
+            'due_date' => $occurredAt->copy()->startOfDay()->addDays($customer->creditDays()),
+            'notes' => trim('Crédit de départ. '.($notes ?? '')),
+            'user_id' => auth()->id(),
+            'occurred_at' => $occurredAt,
+        ]);
+    }
+
     public function cancel(Sale $sale, string $reason): Sale
     {
         if (trim($reason) === '') {

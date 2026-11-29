@@ -17,6 +17,7 @@ use App\Models\Sale;
 use App\Models\StockLevel;
 use App\Models\StockMovement;
 use App\Models\Supplier;
+use App\Services\AccountLedger;
 use App\Services\CashSessionService;
 use App\Services\CatalogueImporter;
 use App\Services\CatalogueImportFailed;
@@ -24,6 +25,7 @@ use App\Services\ExpenseService;
 use App\Services\InventoryService;
 use App\Services\MonthlyReport;
 use App\Services\PackagingCapital;
+use App\Services\PaymentService;
 use App\Services\PurchaseService;
 use App\Services\SaleService;
 use Illuminate\Http\JsonResponse;
@@ -117,7 +119,7 @@ class V1Controller extends Controller
             ];
         })->values();
 
-        $sales = Sale::where('depot_id', $depotId)->where('status', Sale::VALIDATED)->whereBetween('occurred_at', [$from, $to]);
+        $sales = Sale::regular()->where('depot_id', $depotId)->where('status', Sale::VALIDATED)->whereBetween('occurred_at', [$from, $to]);
         $payments = Payment::where('depot_id', $depotId)->where('status', Payment::VALID)->whereBetween('occurred_at', [$from, $to])
             ->selectRaw('payment_account_id, sum(amount) as total')->groupBy('payment_account_id')->pluck('total', 'payment_account_id');
 
@@ -223,6 +225,47 @@ class V1Controller extends Controller
         $data['notes'] = trim(($data['notes'] ?? '').' [saisi par Claude]');
 
         return response()->json($sales->create($data)->load('lines'), 201);
+    }
+
+    /** Crédits de départ : dettes clients antérieures à l'application (hors chiffre d'affaires). */
+    public function storeOpeningDebt(Request $request, SaleService $sales): JsonResponse
+    {
+        $this->allow('ventes.create');
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:255'],
+            'depot_id' => ['nullable', 'integer'],
+        ]);
+        $depot = Depot::findOrFail($data['depot_id'] ?? Depot::orderBy('id')->value('id'));
+
+        return response()->json($sales->recordOpeningDebt(Customer::findOrFail($data['customer_id']), $data['amount'], $depot, $data['date'] ?? null, trim(($data['notes'] ?? '').' [saisi par Claude]')), 201);
+    }
+
+    /** Solde de départ d'un compte (espèces, MoMo, OM), une seule fois par compte. */
+    public function storeOpeningBalance(Request $request, AccountLedger $ledger): JsonResponse
+    {
+        $this->allow('parametres.update');
+        $data = $request->validate(['payment_account_id' => ['required', 'integer'], 'amount' => ['required', 'integer', 'min:0'], 'date' => ['nullable', 'date']]);
+
+        return response()->json($ledger->setOpening(PaymentAccount::findOrFail($data['payment_account_id']), $data['amount'], isset($data['date']) ? Carbon::parse($data['date']) : null), 201);
+    }
+
+    /** Remboursement d'un crédit client (réparti sur ses ventes les plus anciennes). */
+    public function storeCustomerPayment(Request $request, PaymentService $payments): JsonResponse
+    {
+        $this->allow('paiements.create');
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'payment_account_id' => ['nullable', 'integer'],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'occurred_at' => ['nullable', 'date'],
+        ]);
+        $account = PaymentAccount::findOrFail($data['payment_account_id'] ?? PaymentAccount::where('kind', 'cash')->where('is_active', true)->orderBy('id')->value('id'));
+
+        return response()->json($payments->recordCustomerPayment(Customer::findOrFail($data['customer_id']), $account, $data['amount'], null, $data['reference'] ?? null, $data['occurred_at'] ?? null, Depot::orderBy('id')->first()), 201);
     }
 
     /** Bilan d'un mois : ventes, marge, dépenses, casse, bénéfice net, meilleurs produits et clients. */

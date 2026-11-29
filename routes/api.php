@@ -24,6 +24,9 @@ Route::prefix('v1')->middleware([AuthenticateApiToken::class, 'throttle:120,1'])
         Route::post('clients', [V1Controller::class, 'storeCustomer'])->name('customers.store');
         Route::post('achats', [V1Controller::class, 'storePurchase'])->name('purchases.store');
         Route::post('ventes', [V1Controller::class, 'storeSale'])->name('sales.store');
+        Route::post('credits-depart', [V1Controller::class, 'storeOpeningDebt'])->name('opening-debts.store');
+        Route::post('soldes-depart', [V1Controller::class, 'storeOpeningBalance'])->name('opening-balances.store');
+        Route::post('encaissements', [V1Controller::class, 'storeCustomerPayment'])->name('customer-payments.store');
         Route::post('depenses', [V1Controller::class, 'storeExpense'])->name('expenses.store');
         Route::post('inventaires', [V1Controller::class, 'storeInventory'])->name('inventories.store');
         Route::post('caisse/ouvrir', [V1Controller::class, 'openCash'])->name('cash.open');

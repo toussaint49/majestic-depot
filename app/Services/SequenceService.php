@@ -19,6 +19,7 @@ class SequenceService
         'expense' => 'DEP-',
         'cash_session' => 'CAI-',
         'supplier_payment' => 'RGF-',
+        'opening_debt' => 'CRD-',
     ];
 
     public function next(string $key): string

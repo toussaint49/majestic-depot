@@ -7,6 +7,8 @@ use App\Enums\StockMovementType;
 use App\Models\Depot;
 use App\Models\Expense;
 use App\Models\PackagingMovement;
+use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleLine;
 use App\Models\StockMovement;
@@ -25,7 +27,7 @@ class MonthlyReport
     /** @return array<string, mixed> */
     public function compute(Carbon $from, Carbon $to, ?Depot $depot = null): array
     {
-        $sales = Sale::where('status', Sale::VALIDATED)->whereBetween('occurred_at', [$from, $to])
+        $sales = Sale::regular()->where('status', Sale::VALIDATED)->whereBetween('occurred_at', [$from, $to])
             ->when($depot, fn ($q) => $q->where('depot_id', $depot->id));
         $saleIds = (clone $sales)->select('id');
 
@@ -52,13 +54,13 @@ class MonthlyReport
         // Ventes par produit, en casiers (conditionnement principal) et en valeur.
         $perProduct = (clone $lines)->selectRaw('product_id, product_name, sum(base_quantity) as qty, sum(line_total) as total, sum(base_quantity * unit_cost) as cost')
             ->groupBy('product_id', 'product_name')->get();
-        $factors = \App\Models\ProductUnit::whereIn('product_id', $perProduct->pluck('product_id'))->where('is_active', true)
+        $factors = ProductUnit::whereIn('product_id', $perProduct->pluck('product_id'))->where('is_active', true)
             ->selectRaw('product_id, max(factor) as f')->groupBy('product_id')->pluck('f', 'product_id');
         $groups = [];
         $products = $perProduct->map(function ($r) use ($factors, &$groups) {
             $factor = max(1, (int) ($factors[$r->product_id] ?? 1));
             $crates = round((int) $r->qty / $factor, 1);
-            $group = $this->capital->crateOf(\App\Models\Product::find($r->product_id))?->name ?? 'Packs et sans emballage';
+            $group = $this->capital->crateOf(Product::find($r->product_id))?->name ?? 'Packs et sans emballage';
             $groups[$group] = ($groups[$group] ?? 0) + $crates;
 
             return [
