@@ -14,6 +14,7 @@ class Sale extends Model
     use Auditable, BelongsToTenant;
 
     public const VALIDATED = 'validated';
+
     public const CANCELLED = 'cancelled';
 
     public const STATUSES = [self::VALIDATED => 'Validée', self::CANCELLED => 'Annulée'];
@@ -26,6 +27,7 @@ class Sale extends Model
     {
         return [
             'total' => 'integer',
+            'is_opening' => 'boolean',
             'paid_at_sale' => 'integer',
             'credit_amount' => 'integer',
             'due_date' => 'date',
@@ -93,5 +95,11 @@ class Sale extends Model
     public function isCancelled(): bool
     {
         return $this->status === self::CANCELLED;
+    }
+
+    /** Ventes réelles (hors crédits de départ) : celles qui comptent dans le chiffre d'affaires. */
+    public function scopeRegular(Builder $query): Builder
+    {
+        return $query->where('sales.is_opening', false);
     }
 }

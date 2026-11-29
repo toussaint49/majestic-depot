@@ -219,7 +219,7 @@ class SaleResource extends Resource
             ->modifyQueryUsing(fn (Builder $query) => $query->with('customer')->withBalance())
             ->defaultSort('occurred_at', 'desc')
             ->columns([
-                TextColumn::make('number')->label('N°')->searchable(),
+                TextColumn::make('number')->label('N°')->searchable()->description(fn (Sale $record) => $record->is_opening ? 'Crédit de départ' : null),
                 TextColumn::make('occurred_at')->label('Date')->dateTime('d/m/Y H:i')->sortable(),
                 TextColumn::make('customer.name')->label('Client')->placeholder('Comptoir')->searchable(),
                 TextColumn::make('total')->label('Total')->formatStateUsing(fn ($state) => Quantity::money($state))->sortable(),

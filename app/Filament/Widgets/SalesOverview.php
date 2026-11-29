@@ -21,7 +21,7 @@ class SalesOverview extends StatsOverviewWidget
 
     protected function getStats(): array
     {
-        $today = Sale::where('status', Sale::VALIDATED)->whereDate('occurred_at', today());
+        $today = Sale::regular()->where('status', Sale::VALIDATED)->whereDate('occurred_at', today());
         $customers = Customer::query()->withBalances()->get();
 
         $stats = [

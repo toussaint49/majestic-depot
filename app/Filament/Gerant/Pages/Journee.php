@@ -55,7 +55,7 @@ class Journee extends Page
     {
         $depot = $this->depot();
         $from = today();
-        $sales = Sale::with('customer')->where('depot_id', $depot->id)->where('status', Sale::VALIDATED)
+        $sales = Sale::regular()->with('customer')->where('depot_id', $depot->id)->where('status', Sale::VALIDATED)
             ->where('occurred_at', '>=', $from)->orderByDesc('occurred_at')->get();
         $expenses = Expense::where('depot_id', $depot->id)->where('status', Expense::VALID)
             ->where('occurred_at', '>=', $from)->orderByDesc('occurred_at')->get();
@@ -122,6 +122,8 @@ class Journee extends Page
                 ->url(fn () => NouvelleVente::getUrl())->visible(fn () => NouvelleVente::canAccess()),
             Action::make('expense')->label('Nouvelle dépense')->icon(Heroicon::OutlinedReceiptPercent)->color('gray')
                 ->url(fn () => NouvelleDepense::getUrl())->visible(fn () => NouvelleDepense::canAccess()),
+            Action::make('credit')->label('Crédit remboursé')->icon(Heroicon::OutlinedBanknotes)->color('gray')
+                ->url(fn () => EncaisserCredit::getUrl())->visible(fn () => EncaisserCredit::canAccess()),
             Action::make('open')->label('Ouvrir la caisse')->icon(Heroicon::OutlinedLockOpen)
                 ->visible(fn () => ! $this->session() && auth()->user()->can('caisses.open'))
                 ->schema([
