@@ -17,6 +17,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Lisibilité : chaque bloc (section) occupe toute la largeur, les champs s'alignent à l'intérieur.
+        \Filament\Schemas\Components\Section::configureUsing(fn (\Filament\Schemas\Components\Section $section) => $section->columnSpanFull());
+
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
         // Le super administrateur SaaS a tous les droits, y compris hors entreprise.

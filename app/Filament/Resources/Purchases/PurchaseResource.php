@@ -19,6 +19,7 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -87,7 +88,7 @@ class PurchaseResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Facture')->columns(4)->schema([
+            Section::make('Facture')->columns(4)->columnSpanFull()->schema([
                 Select::make('supplier_id')->label('Fournisseur')->required()->searchable()->preload()
                     ->options(fn () => Supplier::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
                     ->createOptionForm(SupplierResource::formFields())
@@ -97,26 +98,31 @@ class PurchaseResource extends Resource
                 DateTimePicker::make('occurred_at')->label('Date de réception')->default(now())->required()->maxDate(now()->addMinutes(5)),
             ]),
 
-            Section::make('Marchandise reçue')->schema([
-                Repeater::make('lines')->hiddenLabel()->columns(6)->minItems(1)->defaultItems(1)->live()
+            Section::make('Marchandise reçue')->columnSpanFull()->schema([
+                Repeater::make('lines')->hiddenLabel()->minItems(1)->defaultItems(1)->live()->reorderable(false)
                     ->addActionLabel('Ajouter un produit')
+                    ->table([
+                        TableColumn::make('Produit')->markAsRequired()->width('45%'),
+                        TableColumn::make('Quantité')->markAsRequired()->width('12%'),
+                        TableColumn::make('Prix d\'achat unitaire (F)')->markAsRequired()->width('20%'),
+                        TableColumn::make('Montant')->width('23%')->alignment('end'),
+                    ])
                     ->schema([
                         Select::make('product_unit_id')->label('Produit')->required()->searchable()
                             ->options(fn () => self::unitOptions())->live()
-                            ->afterStateUpdated(fn ($state, Set $set) => $set('unit_price', self::lastPrice((int) $state)))
-                            ->columnSpan(3),
+                            ->afterStateUpdated(fn ($state, Set $set) => $set('unit_price', self::lastPrice((int) $state))),
                         TextInput::make('quantity')->label('Quantité')->required()->integer()->minValue(1)->default(1)->live(debounce: 400),
-                        TextInput::make('unit_price')->label('Prix d\'achat unitaire')->required()->integer()->minValue(0)->live(debounce: 400)
-                            ->suffix('F'),
-                        TextEntry::make('line_total')->label('Montant')
+                        TextInput::make('unit_price')->label('Prix d\'achat unitaire')->required()->integer()->minValue(0)->live(debounce: 400),
+                        TextEntry::make('line_total')->label('Montant')->weight('bold')->alignEnd()
                             ->state(fn (Get $get) => Quantity::money((int) $get('quantity') * (int) $get('unit_price'))),
                     ]),
                 TextEntry::make('total')->label('Total de la facture')->size('lg')->weight('bold')
                     ->state(fn (Get $get) => Quantity::money(self::total($get))),
             ]),
 
-            Section::make('Vides remis au fournisseur')->collapsible()->schema([
-                Repeater::make('empties_returned')->hiddenLabel()->columns(2)->defaultItems(0)
+            Section::make('Vides remis au fournisseur')->columnSpanFull()->schema([
+                Repeater::make('empties_returned')->hiddenLabel()->defaultItems(0)->reorderable(false)
+                    ->table([TableColumn::make('Emballage')->markAsRequired(), TableColumn::make('Quantité')->markAsRequired()])
                     ->addActionLabel('Ajouter des vides')
                     ->schema([
                         Select::make('packaging_type_id')->label('Emballage')->required()
@@ -126,8 +132,9 @@ class PurchaseResource extends Resource
                     ]),
             ]),
 
-            Section::make('Paiement')->schema([
-                Repeater::make('payments')->hiddenLabel()->columns(3)->defaultItems(0)->live()
+            Section::make('Paiement')->columnSpanFull()->schema([
+                Repeater::make('payments')->hiddenLabel()->defaultItems(0)->live()->reorderable(false)
+                    ->table([TableColumn::make('Payé depuis')->markAsRequired(), TableColumn::make('Montant (FCFA)')->markAsRequired(), TableColumn::make('Référence')])
                     ->addActionLabel('Ajouter un paiement')
                     ->schema([
                         Select::make('payment_account_id')->label('Payé depuis')->required()
